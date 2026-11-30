@@ -186,6 +186,7 @@ CREATE TABLE `alat` (
   `id_kategori` int(11) NOT NULL,
   `kode_alat` varchar(20) NOT NULL,
   `barcode` varchar(30) DEFAULT NULL,
+  `gambar` varchar(255) DEFAULT NULL,
   `nama_alat` varchar(100) NOT NULL,
   `stok` int(11) NOT NULL DEFAULT 0,
   `kondisi` enum('baik','rusak ringan','rusak berat') NOT NULL DEFAULT 'baik',
