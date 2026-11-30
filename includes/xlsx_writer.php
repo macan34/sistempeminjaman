@@ -78,6 +78,86 @@ function xlsx_sheet(array $headers, array $dataRows, array $colWidths = [], arra
         . '</worksheet>';
 }
 
+function xlsx_zip(array $files): string
+{
+    $body = '';
+    $centralDirectory = '';
+    $offset = 0;
+    $timestamp = getdate();
+    $dosTime = (($timestamp['hours'] & 0x1F) << 11)
+        | (($timestamp['minutes'] & 0x3F) << 5)
+        | ((int) ($timestamp['seconds'] / 2) & 0x1F);
+    $dosDate = ((max(1980, $timestamp['year']) - 1980) << 9)
+        | ($timestamp['mon'] << 5)
+        | $timestamp['mday'];
+
+    foreach ($files as $name => $content) {
+        $name = (string) $name;
+        $content = (string) $content;
+        $nameLength = strlen($name);
+        $size = strlen($content);
+        if ($nameLength > 0xFFFF || $size > 0xFFFFFFFF) {
+            throw new RuntimeException('Bestand laporan terlalu besar untuk arsip ZIP.');
+        }
+
+        $crc = crc32($content);
+        $body .= pack(
+            'VvvvvvVVVvv',
+            0x04034B50,
+            20,
+            0x0800,
+            0,
+            $dosTime,
+            $dosDate,
+            $crc,
+            $size,
+            $size,
+            $nameLength,
+            0
+        ) . $name . $content;
+
+        $centralDirectory .= pack(
+            'VvvvvvvVVVvvvvvVV',
+            0x02014B50,
+            20,
+            20,
+            0x0800,
+            0,
+            $dosTime,
+            $dosDate,
+            $crc,
+            $size,
+            $size,
+            $nameLength,
+            0,
+            0,
+            0,
+            0,
+            0,
+            $offset
+        ) . $name;
+        $offset += 30 + $nameLength + $size;
+    }
+
+    $fileCount = count($files);
+    $centralDirectorySize = strlen($centralDirectory);
+    if ($fileCount > 0xFFFF || $offset > 0xFFFFFFFF || $centralDirectorySize > 0xFFFFFFFF) {
+        throw new RuntimeException('Laporan terlalu besar untuk arsip ZIP.');
+    }
+
+    return $body . $centralDirectory . pack(
+        'VvvvvVVv',
+        0x06054B50,
+        0,
+        0,
+        $fileCount,
+        $fileCount,
+        $centralDirectorySize,
+        $offset,
+        0
+    );
+}
+
 /**
  * Build a complete .xlsx binary in memory and return it as a string.
  *
@@ -159,34 +239,13 @@ function xlsx_build(array $sheets): string
         . ' Target="xl/workbook.xml"/>'
         . '</Relationships>';
 
-    // Build ZIP in memory
-    $tmp = tempnam(sys_get_temp_dir(), 'xlsx_');
-    if ($tmp === false) {
-        throw new RuntimeException('Tidak dapat membuat file laporan sementara.');
-    }
-
-    $zip = new ZipArchive();
-    if ($zip->open($tmp, ZipArchive::OVERWRITE) !== true) {
-        throw new RuntimeException('Tidak dapat membuka arsip ZIP untuk laporan.');
-    }
-
-    $zip->addFromString('[Content_Types].xml', $contentTypes);
-    $zip->addFromString('_rels/.rels', $rootRels);
-    $zip->addFromString('xl/workbook.xml', $workbookXml);
-    $zip->addFromString('xl/styles.xml', $styles);
-    $zip->addFromString('xl/_rels/workbook.xml.rels', $wbRels);
-    foreach ($sheetFiles as $path => $xml) {
-        $zip->addFromString($path, $xml);
-    }
-    $zip->close();
-
-    $content = file_get_contents($tmp);
-    unlink($tmp);
-
-    if ($content === false) {
-        throw new RuntimeException('File laporan tidak dapat dibaca.');
-    }
-    return $content;
+    return xlsx_zip([
+        '[Content_Types].xml' => $contentTypes,
+        '_rels/.rels' => $rootRels,
+        'xl/workbook.xml' => $workbookXml,
+        'xl/styles.xml' => $styles,
+        'xl/_rels/workbook.xml.rels' => $wbRels,
+    ] + $sheetFiles);
 }
 
 function xlsx_send(string $filename, string $content): never
