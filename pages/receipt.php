@@ -7,20 +7,7 @@ if (!defined('ADMIN_PAGE_RENDER')) {
 /** @var \PDO $pdo */
 global $pdo;
 $id = (int) ($_GET['id'] ?? 0);
-$receipt = rows(
-    $pdo,
-    'SELECT p.*, u.nama_lengkap, u.username,
-            a.nama_alat, a.kode_alat, k.nama_kategori,
-            r.id_pengembalian, r.tgl_kembali, r.kondisi_kembali,
-            r.hari_terlambat, r.denda
-     FROM peminjaman p
-     JOIN users u ON u.id_user = p.id_user
-     JOIN alat a ON a.id_alat = p.id_alat
-     JOIN kategori k ON k.id_kategori = a.id_kategori
-     LEFT JOIN pengembalian r ON r.id_peminjaman = p.id_peminjaman
-     WHERE p.id_peminjaman = ?',
-    [$id]
-)[0] ?? null;
+$receipt = loan_receipt_record($pdo, $id);
 ?>
 <?php if (!$receipt): ?>
     <div class="panel empty">Struk transaksi tidak ditemukan.</div>
@@ -60,6 +47,7 @@ $receipt = rows(
             </dl>
             <p>Simpan bukti ini sebagai konfirmasi transaksi peminjaman alat.</p>
             <div class="receipt-actions">
+                <a class="button secondary" href="index.php?page=receipt&amp;id=<?= h($receipt['id_peminjaman']) ?>&amp;download=pdf">Unduh PDF lengkap</a>
                 <button class="button primary" type="button" onclick="window.print()">Cetak struk</button>
                 <a class="button secondary" href="index.php?page=transactions">Kembali ke transaksi</a>
             </div>

@@ -11,7 +11,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $page = $defaultPage;
 
     if (!isset($pages) || !is_array($pages)) {
-        $pages = ['dashboard', 'alat', 'users', 'transactions', 'approval', 'pengembalian', 'reports', 'pengajuan'];
+        $pages = ['dashboard', 'alat', 'users', 'transactions', 'approval', 'pengembalian', 'reports', 'pengajuan', 'backup'];
     }
     if (!isset($aliases) || !is_array($aliases)) {
         $aliases = [];
@@ -32,27 +32,91 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
 
         switch ($action) {
-            case 'submit_loan':
-                $toolId = posted_int('id_alat', 1);
-                $unitId = posted_int('id_unit', 1);
-                $unit = rows($pdo, 'SELECT id_alat FROM alat_unit WHERE id_unit=:unit LIMIT 1', ['unit' => $unitId]);
-                if (!$unit) {
-                    throw new RuntimeException('Barcode unit tidak ditemukan. Muat ulang daftar alat yang tersedia.');
+            case 'truncate_non_user_data':
+                if ($role !== 'admin') {
+                    throw new RuntimeException('Hanya admin yang dapat menghapus data sistem.');
                 }
-                if ((int) $unit[0]['id_alat'] !== $toolId) {
-                    throw new RuntimeException('Barcode yang dipilih tidak sesuai dengan alat. Pilih ulang alat dan barcodenya.');
+                if (posted_string('confirm_purge', 30, true) !== 'HAPUS SEMUA DATA') {
+                    throw new RuntimeException('Ketik HAPUS SEMUA DATA dengan benar untuk mengonfirmasi penghapusan.');
                 }
-                create_loan(
-                    $pdo,
-                    $actorId,
-                    $toolId,
-                    1,
-                    posted_string('tgl_pinjam', 10, true),
-                    posted_string('tgl_kembali_rencana', 10, true),
-                    posted_string('catatan', 255),
-                    $unitId
+                require_once __DIR__ . '/database_backup.php';
+                $truncatedTables = truncate_non_user_tables($pdo);
+                message(
+                    'success',
+                    "Pengosongan selesai. {$truncatedTables} tabel telah di-TRUNCATE; seluruh data akun di tabel users tetap tersimpan."
                 );
-                message('success', 'Pengajuan barcode berhasil dikirim dan menunggu persetujuan admin atau petugas.');
+                $page = 'backup';
+                break;
+
+            case 'restore_backup':
+                if ($role !== 'admin') {
+                    throw new RuntimeException('Hanya admin yang dapat memulihkan backup database.');
+                }
+                if (posted_string('confirm_restore', 10, true) !== 'yes') {
+                    throw new RuntimeException('Konfirmasi pemulihan database wajib dicentang.');
+                }
+                require_once __DIR__ . '/database_backup.php';
+                restore_database_backup($_FILES['database_backup'] ?? []);
+                message('success', 'Database berhasil dipulihkan dari backup.');
+                $page = 'backup';
+                break;
+
+            case 'submit_loan':
+                $toolIds = $_POST['id_alat'] ?? [];
+                $quantities = $_POST['jumlah'] ?? [];
+                if (!is_array($toolIds) || !is_array($quantities)) {
+                    throw new RuntimeException('Daftar barang dan jumlah tidak valid.');
+                }
+                $loanItems = [];
+                $seenTools = [];
+                $totalQuantity = 0;
+                foreach ($toolIds as $index => $rawToolId) {
+                    $toolId = filter_var($rawToolId, FILTER_VALIDATE_INT);
+                    $quantity = filter_var($quantities[$index] ?? null, FILTER_VALIDATE_INT);
+                    if ($toolId === false || $toolId < 1 || $quantity === false || $quantity < 1) {
+                        throw new RuntimeException('Barang atau jumlah yang dipilih tidak valid.');
+                    }
+                    if (isset($seenTools[$toolId])) {
+                        throw new RuntimeException('Pilih setiap jenis barang satu kali, lalu atur jumlahnya.');
+                    }
+                    $seenTools[$toolId] = true;
+                    $totalQuantity += $quantity;
+                    if ($totalQuantity > 3) {
+                        throw new RuntimeException('Maksimal 3 unit barang dalam satu pengajuan.');
+                    }
+                    $loanItems[] = [$toolId, $quantity];
+                }
+                if (!$loanItems) {
+                    throw new RuntimeException('Pilih minimal satu barang.');
+                }
+                $loanDate = posted_string('tgl_pinjam', 10, true);
+                $dueDate = posted_string('tgl_kembali_rencana', 10, true);
+                $note = posted_string('catatan', 255);
+                $pdo->beginTransaction();
+                try {
+                    foreach ($loanItems as [$toolId, $quantity]) {
+                        create_loan(
+                            $pdo,
+                            $actorId,
+                            $toolId,
+                            $quantity,
+                            $loanDate,
+                            $dueDate,
+                            $note,
+                            null,
+                            false,
+                            [],
+                            false
+                        );
+                    }
+                    $pdo->commit();
+                } catch (Throwable $exception) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $exception;
+                }
+                message('success', 'Pengajuan ' . $totalQuantity . ' unit dari ' . count($loanItems) . ' jenis barang berhasil dikirim. Barcode akan dipilih admin atau petugas saat persetujuan.');
                 $page = 'pengajuan';
                 break;
 
@@ -272,39 +336,147 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 break;
 
             case 'create_loan':
-                create_loan(
-                    $pdo,
-                    posted_int('id_user', 1),
-                    posted_int('id_alat', 1),
-                    posted_int('jumlah', 1),
-                    posted_string('tgl_pinjam', 10, true),
-                    posted_string('tgl_kembali_rencana', 10, true),
-                    posted_string('catatan', 255)
-                );
-                message('success', 'Peminjaman dibuat dengan status menunggu persetujuan.');
+                $toolIds = $_POST['id_alat'] ?? [];
+                if (!is_array($toolIds) && isset($_POST['id_alat'])) {
+                    $toolIds = [$_POST['id_alat']];
+                }
+                if (!is_array($toolIds)) {
+                    throw new RuntimeException('Daftar barang peminjaman tidak valid.');
+                }
+
+                $totalItems = 0;
+                $seenTools = [];
+                $loanItems = [];
+                $quantities = $_POST['jumlah'] ?? null;
+                foreach ($toolIds as $index => $rawToolId) {
+                    $toolId = filter_var($rawToolId, FILTER_VALIDATE_INT);
+                    $quantity = filter_var(is_array($quantities) ? ($quantities[$index] ?? null) : null, FILTER_VALIDATE_INT);
+                    if ($toolId === false || $toolId < 1 || $quantity === false || $quantity < 1) {
+                        throw new RuntimeException('Barang atau jumlah pada formulir tidak valid.');
+                    }
+                    if (isset($seenTools[$toolId])) {
+                        throw new RuntimeException('Jenis barang yang sama hanya boleh dipilih satu kali dalam satu transaksi.');
+                    }
+                    $seenTools[$toolId] = true;
+                    $totalItems += $quantity;
+                    if ($totalItems > 3) {
+                        throw new RuntimeException('Maksimal 3 unit dapat dipinjam dalam satu transaksi.');
+                    }
+                    $loanItems[] = [$toolId, $quantity];
+                }
+                if (!$loanItems) {
+                    throw new RuntimeException('Pilih minimal satu barang untuk dipinjam.');
+                }
+
+                $userId = posted_int('id_user', 1);
+                $loanDate = posted_string('tgl_pinjam', 10, true);
+                $dueDate = posted_string('tgl_kembali_rencana', 10, true);
+                $note = posted_string('catatan', 255);
+                $pdo->beginTransaction();
+                try {
+                    foreach ($loanItems as [$toolId, $quantity]) {
+                        create_loan(
+                            $pdo,
+                            $userId,
+                            $toolId,
+                            $quantity,
+                            $loanDate,
+                            $dueDate,
+                            $note,
+                            null,
+                            false,
+                            [],
+                            false
+                        );
+                    }
+                    $pdo->commit();
+                } catch (Throwable $exception) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $exception;
+                }
+                message('success', count($loanItems) === 1
+                    ? 'Peminjaman dibuat dan menunggu barcode dipindai saat persetujuan.'
+                    : 'Peminjaman ' . count($loanItems) . ' jenis barang dibuat; barcode akan dipindai saat persetujuan.');
                 $page = 'transactions';
                 break;
 
             case 'approve_loan':
                 $loanId = posted_int('id_peminjaman', 1);
-                $pdo->beginTransaction();
-
-                $stmt = $pdo->prepare('SELECT status, id_alat, jumlah FROM peminjaman WHERE id_peminjaman = :id FOR UPDATE');
-                $stmt->execute(['id' => $loanId]);
-                $loan = $stmt->fetch();
-
-                if (!$loan || $loan['status'] !== 'menunggu') {
-                    throw new RuntimeException('Peminjaman tidak ditemukan atau tidak lagi menunggu.');
+                $barcodeInput = posted_string('kode_barcodes', 2000) ?? '';
+                $barcodes = array_values(array_filter(array_map('trim', preg_split('/[\r\n,]+/', $barcodeInput))));
+                $seenBarcodes = [];
+                foreach ($barcodes as $barcode) {
+                    $normalizedBarcode = strtolower($barcode);
+                    if (isset($seenBarcodes[$normalizedBarcode])) {
+                        throw new RuntimeException('Barcode unit tidak boleh dipindai lebih dari satu kali.');
+                    }
+                    $seenBarcodes[$normalizedBarcode] = true;
                 }
 
-                $stmt = $pdo->prepare(
-                    "UPDATE peminjaman
-                     SET status = 'disetujui', id_petugas = :staff
-                     WHERE id_peminjaman = :id"
-                );
-                $stmt->execute(['staff' => $actorId, 'id' => $loanId]);
-                $pdo->commit();
+                $pdo->beginTransaction();
+                try {
+                    $loanStmt = $pdo->prepare("SELECT id_alat,jumlah FROM peminjaman WHERE id_peminjaman=:loan AND status='menunggu' FOR UPDATE");
+                    $loanStmt->execute(['loan' => $loanId]);
+                    $loan = $loanStmt->fetch();
+                    if (!$loan) {
+                        throw new RuntimeException('Pengajuan tidak ditemukan atau sudah diproses.');
+                    }
 
+                    $toolStmt = $pdo->prepare('SELECT stok FROM alat WHERE id_alat=:tool FOR UPDATE');
+                    $toolStmt->execute(['tool' => $loan['id_alat']]);
+                    $stock = $toolStmt->fetchColumn();
+                    if ($stock === false || (int) $stock < (int) $loan['jumlah']) {
+                        throw new RuntimeException('Stok alat tidak mencukupi. Persetujuan dibatalkan; pengajuan tetap menunggu.');
+                    }
+
+                    $assignedStmt = $pdo->prepare('SELECT COUNT(*) FROM alat_unit WHERE id_peminjaman=:loan');
+                    $assignedStmt->execute(['loan' => $loanId]);
+                    $assignedCount = (int) $assignedStmt->fetchColumn();
+                    $remainingCount = (int) $loan['jumlah'] - $assignedCount;
+                    if ($remainingCount < 0 || count($barcodes) !== $remainingCount) {
+                        throw new RuntimeException("Pindai tepat {$remainingCount} barcode unit untuk menyetujui pengajuan ini.");
+                    }
+
+                    foreach ($barcodes as $barcode) {
+                        $unitStmt = $pdo->prepare(
+                            'SELECT id_unit,id_alat,status,id_peminjaman
+                             FROM alat_unit WHERE kode_barcode=:barcode LIMIT 1 FOR UPDATE'
+                        );
+                        $unitStmt->execute(['barcode' => $barcode]);
+                        $unit = $unitStmt->fetch();
+                        if (!$unit || (int) $unit['id_alat'] !== (int) $loan['id_alat'] ||
+                            $unit['status'] !== 'tersedia' || $unit['id_peminjaman'] !== null) {
+                            throw new RuntimeException("Barcode {$barcode} tidak tersedia atau bukan unit dari alat yang diajukan.");
+                        }
+                        $assignUnit = $pdo->prepare(
+                            "UPDATE alat_unit SET status='dipinjam',id_peminjaman=:loan
+                             WHERE id_unit=:unit AND status='tersedia' AND id_peminjaman IS NULL"
+                        );
+                        $assignUnit->execute(['loan' => $loanId, 'unit' => $unit['id_unit']]);
+                        if ($assignUnit->rowCount() !== 1) {
+                            throw new RuntimeException("Barcode {$barcode} sudah tidak tersedia.");
+                        }
+                    }
+
+                    $updateStock = $pdo->prepare('UPDATE alat SET stok=stok-:quantity WHERE id_alat=:tool');
+                    $updateStock->execute(['quantity' => $loan['jumlah'], 'tool' => $loan['id_alat']]);
+                    $approveStmt = $pdo->prepare(
+                        "UPDATE peminjaman SET status='disetujui',id_petugas=:staff
+                         WHERE id_peminjaman=:loan AND status='menunggu'"
+                    );
+                    $approveStmt->execute(['staff' => $actorId, 'loan' => $loanId]);
+                    if ($approveStmt->rowCount() !== 1) {
+                        throw new RuntimeException('Pengajuan sudah berubah dan tidak dapat disetujui.');
+                    }
+                    $pdo->commit();
+                } catch (Throwable $exception) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    throw $exception;
+                }
                 message('success', 'Peminjaman berhasil disetujui.');
                 $page = 'approval';
                 break;
@@ -322,9 +494,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     throw new RuntimeException('Peminjaman tidak ditemukan atau tidak lagi menunggu.');
                 }
 
-                $stmt = $pdo->prepare('UPDATE alat SET stok = stok + :quantity WHERE id_alat = :id');
-                $stmt->execute(['quantity' => $loan['jumlah'], 'id' => $loan['id_alat']]);
-
                 $stmt = $pdo->prepare(
                     "UPDATE peminjaman
                      SET status = 'ditolak', id_petugas = :staff, catatan = :note
@@ -341,7 +510,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $releaseUnits->execute(['loan' => $loanId]);
                 $pdo->commit();
 
-                message('success', 'Peminjaman berhasil ditolak dan stok dikembalikan.');
+                message('success', 'Peminjaman berhasil ditolak dan reservasi barcode dilepas.');
                 $page = 'approval';
                 break;
 

@@ -6,7 +6,27 @@ if (!defined('ADMIN_PAGE_RENDER')) {
 /** @var \PDO $pdo */
 global $pdo;
 $borrowers = rows($pdo, "SELECT id_user,nama_lengkap FROM users WHERE role='peminjam' AND status='aktif' ORDER BY nama_lengkap");
-$equipment = rows($pdo, 'SELECT id_alat,nama_alat,kode_alat,stok FROM alat ORDER BY nama_alat');
+$equipment = rows(
+    $pdo,
+    "SELECT a.id_alat,a.nama_alat,a.kode_alat,
+            GREATEST(0,a.stok-COALESCE(pending.jumlah_menunggu,0)) AS stok
+     FROM alat a
+     LEFT JOIN (
+         SELECT id_alat,SUM(jumlah) AS jumlah_menunggu
+         FROM peminjaman
+         WHERE status='menunggu'
+         GROUP BY id_alat
+     ) pending ON pending.id_alat=a.id_alat
+     WHERE EXISTS (
+         SELECT 1 FROM alat_unit available
+         WHERE available.id_alat=a.id_alat
+           AND available.status='tersedia'
+           AND available.id_peminjaman IS NULL
+     )
+       AND a.kondisi <> 'rusak berat'
+       AND GREATEST(0,a.stok-COALESCE(pending.jumlah_menunggu,0)) > 0
+     ORDER BY a.nama_alat"
+);
 $query = trim((string) ($_GET['q'] ?? ''));
 $filterStatus = (string) ($_GET['status'] ?? '');
 $sql = 'SELECT p.*,u.nama_lengkap,a.nama_alat,a.kode_alat,r.id_pengembalian,r.tgl_kembali,r.kondisi_kembali,r.denda FROM peminjaman p JOIN users u ON u.id_user=p.id_user JOIN alat a ON a.id_alat=p.id_alat LEFT JOIN pengembalian r ON r.id_peminjaman=p.id_peminjaman WHERE 1=1';
@@ -25,9 +45,26 @@ $transactions = rows($pdo, $sql, $params);
 <div class="page-intro"><div><span class="section-kicker">TRANSAKSI PEMINJAMAN</span><h2>Peminjaman &amp; Struk</h2><p>Buat pengajuan peminjaman baru, pantau status, dan cetak bukti transaksi.</p></div><div class="intro-actions"><a class="button secondary" href="index.php?page=pengembalian">Halaman Pengembalian</a><button class="button primary" data-open-quick type="button">⌁ Scan Cepat</button></div></div>
 <div class="panel form-panel"><div class="panel-heading"><div><span class="section-kicker">TRANSAKSI BARU</span><h2>Buat peminjaman</h2></div></div>
     <?php if (!$borrowers || !$equipment): ?><p class="empty">Tambahkan peminjam aktif dan alat sebelum membuat peminjaman.</p><?php else: ?>
-    <form method="post" class="form-stack compact-form"><?php form_token(); ?><input type="hidden" name="action" value="create_loan"><input type="hidden" name="return_page" value="transactions">
-        <div class="field-row"><label>Peminjam<select name="id_user"><?php foreach ($borrowers as $borrower): ?><option value="<?= h($borrower['id_user']) ?>"><?= h($borrower['nama_lengkap']) ?></option><?php endforeach; ?></select></label><label>Alat<select name="id_alat"><?php foreach ($equipment as $tool): ?><option value="<?= h($tool['id_alat']) ?>"><?= h($tool['nama_alat']) ?> · stok <?= h($tool['stok']) ?></option><?php endforeach; ?></select></label></div>
-        <div class="field-row"><label>Jumlah<input name="jumlah" type="number" min="1" value="1" required></label><label>Tanggal pinjam<input name="tgl_pinjam" type="date" value="<?= h(date('Y-m-d')) ?>" required></label><label>Rencana kembali<input name="tgl_kembali_rencana" type="date" value="<?= h(date('Y-m-d', strtotime('+1 day'))) ?>" required></label></div>
+    <form method="post" class="form-stack compact-form" data-borrower-loan-form><?php form_token(); ?><input type="hidden" name="action" value="create_loan"><input type="hidden" name="return_page" value="transactions">
+        <label>Peminjam<select name="id_user"><?php foreach ($borrowers as $borrower): ?><option value="<?= h($borrower['id_user']) ?>"><?= h($borrower['nama_lengkap']) ?></option><?php endforeach; ?></select></label>
+        <div class="multi-loan-heading"><strong>Barang yang dipinjam</strong><span class="muted"><b data-borrower-total>1</b>/3 unit</span></div>
+        <div class="admin-loan-items" data-borrower-items>
+            <div class="admin-loan-item" data-borrower-item>
+                <label>Alat
+                    <select name="id_alat[0]" data-borrower-tool required>
+                        <?php foreach ($equipment as $tool): ?>
+                            <option value="<?= h($tool['id_alat']) ?>" data-available="<?= h($tool['stok']) ?>"><?= h($tool['nama_alat']) ?> · tersedia <?= h($tool['stok']) ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label>Jumlah
+                    <input name="jumlah[0]" data-borrower-quantity type="number" min="1" max="<?= h(min(3, (int) $equipment[0]['stok'])) ?>" value="1" required>
+                </label>
+                <button type="button" class="icon-button loan-remove" data-remove-borrower-item aria-label="Hapus barang" title="Hapus barang">&times;</button>
+            </div>
+        </div>
+        <button type="button" class="button secondary" data-add-borrower-item>+ Tambah barang</button>
+        <div class="field-row"><label>Tanggal pinjam<input name="tgl_pinjam" type="date" value="<?= h(date('Y-m-d')) ?>" required></label><label>Rencana kembali<input name="tgl_kembali_rencana" type="date" value="<?= h(date('Y-m-d', strtotime('+1 day'))) ?>" required></label></div>
         <label>Catatan<input name="catatan" maxlength="255"></label><button class="button primary" type="submit">Buat pengajuan</button>
     </form><?php endif; ?>
 </div>

@@ -14,6 +14,7 @@ $titles = [
     'audit' => 'Log Aktivitas',
     'receipt' => 'Struk Peminjaman',
     'label' => 'Cetak Label Scanner',
+    'backup' => 'Backup & Restore',
 ];
 $role = (string) ($_SESSION['role'] ?? 'admin');
 $roleLabel = $role === 'petugas' ? 'Petugas' : 'Administrator';
@@ -35,6 +36,7 @@ $navigation = $role === 'petugas'
         'users' => ['Manajemen Pengguna', 'index.php?page=users', null],
         'reports' => ['Laporan Excel', 'index.php?page=reports', null],
         'audit' => ['Log Aktivitas', 'index.php?page=audit', null],
+        'backup' => ['Backup & Restore', 'index.php?page=backup', null],
     ];
 $quickBorrowers = rows($pdo, "SELECT id_user,nama_lengkap FROM users WHERE role='peminjam' AND status='aktif' ORDER BY nama_lengkap");
 

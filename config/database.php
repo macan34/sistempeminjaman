@@ -1,6 +1,17 @@
 <?php
 declare(strict_types=1);
 
+function db_settings(): array
+{
+    return [
+        'host' => getenv('DB_HOST') ?: '127.0.0.1',
+        'port' => getenv('DB_PORT') ?: '3306',
+        'name' => getenv('DB_NAME') ?: 'sistem_peminjaman_alat',
+        'user' => getenv('DB_USER') ?: 'root',
+        'password' => getenv('DB_PASSWORD') ?: '',
+    ];
+}
+
 function db(): PDO
 {
     static $connection;
@@ -8,16 +19,12 @@ function db(): PDO
         return $connection;
     }
 
-    $host = getenv('DB_HOST') ?: '127.0.0.1';
-    $port = getenv('DB_PORT') ?: '3306';
-    $name = getenv('DB_NAME') ?: 'sistem_peminjaman_alat';
-    $user = getenv('DB_USER') ?: 'root';
-    $password = getenv('DB_PASSWORD') ?: '';
+    $settings = db_settings();
 
     $connection = new PDO(
-        "mysql:host={$host};port={$port};dbname={$name};charset=utf8mb4",
-        $user,
-        $password,
+        "mysql:host={$settings['host']};port={$settings['port']};dbname={$settings['name']};charset=utf8mb4",
+        $settings['user'],
+        $settings['password'],
         [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

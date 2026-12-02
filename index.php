@@ -7,7 +7,7 @@ $pdo = db();
 
 $role = (string) $user['role'];
 $pages = $role === 'admin'
-    ? ['dashboard', 'approval', 'alat', 'transactions', 'pengembalian', 'incidents', 'users', 'reports', 'audit', 'receipt', 'label']
+    ? ['dashboard', 'approval', 'alat', 'transactions', 'pengembalian', 'incidents', 'users', 'reports', 'audit', 'receipt', 'label', 'backup']
     : ($role === 'petugas'
         ? ['approval', 'transactions', 'pengembalian', 'reports', 'receipt']
         : ['pengajuan']);
@@ -26,6 +26,22 @@ ensure_alat_unit_schema($pdo);
 
 if ($page === 'reports' && isset($_GET['download'])) {
     require __DIR__ . '/includes/report_export.php';
+}
+
+if ($page === 'receipt' && (string) ($_GET['download'] ?? '') === 'pdf') {
+    require __DIR__ . '/includes/receipt_pdf.php';
+    send_receipt_pdf($pdo, (int) ($_GET['id'] ?? 0));
+}
+
+if ($page === 'backup' && isset($_GET['download'])) {
+    try {
+        require_once __DIR__ . '/includes/database_backup.php';
+        send_database_backup();
+    } catch (Throwable $exception) {
+        error_log((string) $exception);
+        message('error', 'Backup database gagal. Pastikan klien MySQL XAMPP tersedia dan konfigurasi database benar.');
+        go('index.php?page=backup');
+    }
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

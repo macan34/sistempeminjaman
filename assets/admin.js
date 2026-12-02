@@ -81,65 +81,135 @@ document.addEventListener('DOMContentLoaded', () => {
     quickMode?.addEventListener('change', updateQuickMode);
     updateQuickMode();
 
-    const loanTool = document.querySelector('[data-loan-tool]');
-    const loanBarcode = document.querySelector('[data-loan-barcode]');
-    if (loanTool && loanBarcode) {
-        const barcodeGroups = Array.from(loanBarcode.querySelectorAll('optgroup[data-tool-id]'));
-        const barcodeScanner = document.querySelector('[data-loan-barcode-scan]');
-        const barcodeFeedback = document.querySelector('[data-loan-barcode-feedback]');
-        const updateLoanBarcodes = () => {
-            const selectedTool = loanTool.value;
-            let hasBarcodes = false;
-            barcodeGroups.forEach((group) => {
-                const visible = selectedTool !== '' && group.dataset.toolId === selectedTool;
-                group.hidden = !visible;
-                hasBarcodes = hasBarcodes || visible;
+    const borrowerItemsContainer = document.querySelector('[data-borrower-items]');
+    if (borrowerItemsContainer) {
+        const borrowerForm = document.querySelector('[data-borrower-loan-form]');
+        const addButton = document.querySelector('[data-add-borrower-item]');
+        const totalLabel = document.querySelector('[data-borrower-total]');
+        const maxTotal = Number.parseInt(borrowerForm.dataset.maxTotal, 10) || 3;
+        const rows = () => Array.from(borrowerItemsContainer.querySelectorAll('[data-borrower-item]'));
+        const updateBorrowerItems = () => {
+            const borrowerRows = rows();
+            const selectedTools = borrowerRows.map((row) => row.querySelector('[data-borrower-tool]').value);
+            const total = borrowerRows.reduce((sum, row) => {
+                return sum + (Number.parseInt(row.querySelector('[data-borrower-quantity]').value, 10) || 0);
+            }, 0);
+            if (totalLabel) totalLabel.textContent = String(total);
+            borrowerRows.forEach((row, index) => {
+                const toolSelect = row.querySelector('[data-borrower-tool]');
+                const quantityInput = row.querySelector('[data-borrower-quantity]');
+                const option = toolSelect.selectedOptions[0];
+                const otherTotal = total - (Number.parseInt(quantityInput.value, 10) || 0);
+                quantityInput.max = String(Math.max(1, Math.min(
+                    Number.parseInt(option.dataset.available, 10) || 1,
+                    maxTotal - otherTotal
+                )));
+                toolSelect.name = `id_alat[${index}]`;
+                quantityInput.name = `jumlah[${index}]`;
+                Array.from(toolSelect.options).forEach((itemOption) => {
+                    itemOption.disabled = itemOption.value !== toolSelect.value && selectedTools.includes(itemOption.value);
+                });
             });
-            loanBarcode.value = '';
-            loanBarcode.disabled = !hasBarcodes;
-            loanBarcode.options[0].textContent = hasBarcodes ? 'Pilih barcode unit' : 'Pilih alat terlebih dahulu';
-        };
-        const selectScannedBarcode = () => {
-            if (!barcodeScanner) return;
-            const scannedCode = barcodeScanner.value.trim();
-            if (!scannedCode) return;
-
-            let matchedGroup = null;
-            let matchedOption = null;
-            for (const group of barcodeGroups) {
-                const option = Array.from(group.options).find(
-                    (item) => item.value !== '' && item.textContent.trim().toLowerCase() === scannedCode.toLowerCase()
-                );
-                if (option) {
-                    matchedGroup = group;
-                    matchedOption = option;
-                    break;
-                }
-            }
-
-            if (!matchedGroup || !matchedOption) {
-                if (barcodeFeedback) barcodeFeedback.textContent = 'Barcode tidak tersedia atau tidak ditemukan.';
-                barcodeScanner.select();
-                return;
-            }
-
-            loanTool.value = matchedGroup.dataset.toolId;
-            updateLoanBarcodes();
-            loanBarcode.value = matchedOption.value;
-            if (barcodeFeedback) barcodeFeedback.textContent = `Barcode ${scannedCode} berhasil dipilih.`;
-            barcodeScanner.value = '';
         };
 
-        loanTool.addEventListener('change', updateLoanBarcodes);
-        updateLoanBarcodes();
-        barcodeScanner?.addEventListener('keydown', (event) => {
-            if (event.key === 'Enter') {
-                event.preventDefault();
-                selectScannedBarcode();
+        borrowerItemsContainer.addEventListener('change', (event) => {
+            if (event.target.matches('[data-borrower-tool]')) {
+                const row = event.target.closest('[data-borrower-item]');
+                const quantity = row.querySelector('[data-borrower-quantity]');
+                quantity.max = event.target.selectedOptions[0].dataset.available;
+                if (Number.parseInt(quantity.value, 10) > Number.parseInt(quantity.max, 10)) quantity.value = quantity.max;
+            }
+            if (event.target.matches('[data-borrower-quantity]')) {
+                const max = Number.parseInt(event.target.max, 10) || 3;
+                event.target.value = String(Math.max(1, Math.min(max, Number.parseInt(event.target.value, 10) || 1)));
+            }
+            updateBorrowerItems();
+        });
+        borrowerItemsContainer.addEventListener('input', (event) => {
+            if (event.target.matches('[data-borrower-quantity]')) updateBorrowerItems();
+        });
+        borrowerItemsContainer.addEventListener('click', (event) => {
+            const removeButton = event.target.closest('[data-remove-borrower-item]');
+            if (removeButton && rows().length > 1) {
+                removeButton.closest('[data-borrower-item]').remove();
+                updateBorrowerItems();
             }
         });
-        barcodeScanner?.addEventListener('change', selectScannedBarcode);
+        addButton?.addEventListener('click', () => {
+            const currentRows = rows();
+            const currentTotal = currentRows.reduce((sum, row) => {
+                return sum + (Number.parseInt(row.querySelector('[data-borrower-quantity]').value, 10) || 0);
+            }, 0);
+            if (currentRows.length >= 3 || currentTotal >= maxTotal) return;
+            const newRow = currentRows[0].cloneNode(true);
+            const toolSelect = newRow.querySelector('[data-borrower-tool]');
+            const selectedTools = new Set(currentRows.map((row) => row.querySelector('[data-borrower-tool]').value));
+            const nextTool = Array.from(toolSelect.options).find((option) => !selectedTools.has(option.value));
+            if (!nextTool) return;
+            toolSelect.value = nextTool.value;
+            newRow.querySelector('[data-borrower-quantity]').value = '1';
+            borrowerItemsContainer.appendChild(newRow);
+            updateBorrowerItems();
+        });
+        borrowerForm?.addEventListener('submit', (event) => {
+            const total = rows().reduce((sum, row) => {
+                return sum + (Number.parseInt(row.querySelector('[data-borrower-quantity]').value, 10) || 0);
+            }, 0);
+            if (total < 1 || total > maxTotal) {
+                event.preventDefault();
+                alert(`Jumlah unit tidak boleh melebihi batas aktif ${maxTotal}.`);
+            }
+        });
+        updateBorrowerItems();
     }
+
+    document.querySelectorAll('[data-approval-scan-form]').forEach((form) => {
+        const scanner = form.querySelector('[data-approval-scanner]');
+        const hiddenCodes = form.querySelector('[data-approval-codes]');
+        const feedback = form.querySelector('[data-approval-feedback]');
+        const list = form.querySelector('[data-approval-list]');
+        const requiredCount = Number.parseInt(form.dataset.requiredCount, 10) || 0;
+        const scannedCodes = [];
+        const addScannedCode = () => {
+            const code = scanner.value.trim();
+            if (!code) return;
+            if (scannedCodes.some((item) => item.toLowerCase() === code.toLowerCase())) {
+                if (feedback) feedback.textContent = 'Barcode ini sudah dipindai.';
+                scanner.value = '';
+                return;
+            }
+            if (scannedCodes.length >= requiredCount) {
+                if (feedback) feedback.textContent = `Jumlah scan sudah mencapai ${requiredCount} unit.`;
+                scanner.value = '';
+                return;
+            }
+            scannedCodes.push(code);
+            hiddenCodes.value = scannedCodes.join('\n');
+            if (feedback) feedback.textContent = `${scannedCodes.length}/${requiredCount} barcode dipindai`;
+            if (list) {
+                const badge = document.createElement('span');
+                badge.className = 'badge aktif';
+                badge.textContent = code;
+                list.appendChild(badge);
+            }
+            scanner.value = '';
+        };
+        scanner?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                addScannedCode();
+            }
+        });
+        scanner?.addEventListener('change', addScannedCode);
+        form.addEventListener('submit', (event) => {
+            if (scannedCodes.length !== requiredCount) {
+                event.preventDefault();
+                if (feedback) feedback.textContent = `Pindai ${requiredCount} barcode unit sebelum menyetujui.`;
+                scanner?.focus();
+            }
+        });
+    });
+    document.querySelector('[data-approval-scanner]')?.focus();
 
     const scannerStatus = document.querySelector('[data-scanner-status]');
     document.querySelectorAll('[data-scanner-input]').forEach((input) => {

@@ -54,26 +54,41 @@
                         ?></td>
                         <td class="unit-barcode-cell">
                             <?php if (!$units): ?>
-                                <span class="muted" style="font-size:11px">—</span>
+                                <span class="unit-barcode-empty">Belum ada barcode unit</span>
                             <?php else: ?>
-                                <div class="unit-barcode-list">
-                                    <?php foreach ($units as $unit): ?>
-                                        <span class="unit-barcode-entry">
-                                            <span class="unit-badge <?= $unit['status'] === 'dipinjam' ? 'unit-loaned' : ($unit['status'] === 'rusak' ? 'unit-broken' : '') ?>"
-                                                  title="Status: <?= h($unit['status']) ?>">
-                                                <code><?= h($unit['kode_barcode']) ?></code>
-                                                <?php if ($unit['status'] !== 'tersedia'): ?>
-                                                    <em><?= h($unit['status']) ?></em>
-                                                <?php endif; ?>
+                                <?php
+                                    $loanedUnits = count(array_filter($units, fn($unit) => $unit['status'] === 'dipinjam'));
+                                    $brokenUnits = count(array_filter($units, fn($unit) => $unit['status'] === 'rusak'));
+                                ?>
+                                <details class="unit-barcode-details">
+                                    <summary>
+                                        <span class="unit-count"><?= h(count($units)) ?> unit</span>
+                                        <span class="unit-summary-copy">Barcode per unit<small>
+                                            <?= h(count($units) - $loanedUnits - $brokenUnits) ?> tersedia
+                                            <?= $loanedUnits ? ' · ' . h($loanedUnits) . ' dipinjam' : '' ?>
+                                            <?= $brokenUnits ? ' · ' . h($brokenUnits) . ' rusak' : '' ?>
+                                        </small></span>
+                                        <span class="unit-summary-action">Lihat</span>
+                                    </summary>
+                                    <div class="unit-barcode-list">
+                                        <?php foreach ($units as $unit): ?>
+                                            <span class="unit-barcode-entry">
+                                                <span class="unit-badge <?= $unit['status'] === 'dipinjam' ? 'unit-loaned' : ($unit['status'] === 'rusak' ? 'unit-broken' : '') ?>"
+                                                      title="Status: <?= h($unit['status']) ?>">
+                                                    <code><?= h($unit['kode_barcode']) ?></code>
+                                                    <?php if ($unit['status'] !== 'tersedia'): ?>
+                                                        <em><?= h($unit['status']) ?></em>
+                                                    <?php endif; ?>
+                                                </span>
+                                                <button class="button secondary small" type="button"
+                                                        data-open-drawer="#unit-barcode-drawer"
+                                                        data-edit-unit
+                                                        data-unit-id="<?= h($unit['id_unit']) ?>"
+                                                        data-unit-barcode="<?= h($unit['kode_barcode']) ?>">Edit</button>
                                             </span>
-                                            <button class="button secondary small" type="button"
-                                                    data-open-drawer="#unit-barcode-drawer"
-                                                    data-edit-unit
-                                                    data-unit-id="<?= h($unit['id_unit']) ?>"
-                                                    data-unit-barcode="<?= h($unit['kode_barcode']) ?>">Edit</button>
-                                        </span>
-                                    <?php endforeach; ?>
-                                </div>
+                                        <?php endforeach; ?>
+                                    </div>
+                                </details>
                             <?php endif; ?>
                         </td>
                         <td class="actions">

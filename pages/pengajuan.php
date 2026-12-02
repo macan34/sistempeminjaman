@@ -7,36 +7,46 @@ if (!defined('ADMIN_PAGE_RENDER')) {
 /** @var \PDO $pdo */
 global $pdo;
 $userId = (int) $_SESSION['admin_id'];
-$availableUnits = rows(
+$activeLoanQuantity = rows(
     $pdo,
-    "SELECT u.id_unit, u.id_alat, u.kode_barcode, a.nama_alat, a.kode_alat,
-            a.kondisi, k.nama_kategori
-     FROM alat_unit u
-     JOIN alat a ON a.id_alat = u.id_alat
-     JOIN kategori k ON k.id_kategori = a.id_kategori
-     WHERE u.status = 'tersedia' AND u.id_peminjaman IS NULL
-       AND a.stok > 0 AND a.kondisi <> 'rusak berat'
-       AND NOT EXISTS (
-           SELECT 1
-           FROM peminjaman active_loan
-           WHERE active_loan.id_alat = a.id_alat
-             AND active_loan.status IN ('menunggu','disetujui')
-             AND (SELECT COUNT(*) FROM alat_unit assigned WHERE assigned.id_peminjaman = active_loan.id_peminjaman) < active_loan.jumlah
-       )
-     ORDER BY a.nama_alat, u.kode_barcode"
+    "SELECT COALESCE(SUM(jumlah),0) AS jumlah_aktif
+     FROM peminjaman
+     WHERE id_user=:user AND status IN ('menunggu','disetujui')",
+    ['user' => $userId]
 );
-$availableTools = [];
-foreach ($availableUnits as $unit) {
-    $toolId = (int) $unit['id_alat'];
-    if (!isset($availableTools[$toolId])) {
-        $availableTools[$toolId] = [
-            'nama_alat' => $unit['nama_alat'],
-            'kode_alat' => $unit['kode_alat'],
-            'jumlah_barcode' => 0,
-        ];
-    }
-    $availableTools[$toolId]['jumlah_barcode']++;
-}
+$remainingBorrowLimit = max(0, 3 - (int) ($activeLoanQuantity[0]['jumlah_aktif'] ?? 0));
+$availableTools = rows(
+    $pdo,
+    "SELECT a.id_alat,a.nama_alat,a.kode_alat,
+            GREATEST(0,LEAST(
+                a.stok-COALESCE(pending.total_pending,0),
+                COALESCE(free_units.available_units,0)-COALESCE(pending.unassigned_pending,0)
+            )) AS jumlah_tersedia
+     FROM alat a
+     LEFT JOIN (
+         SELECT p.id_alat,SUM(p.jumlah) AS total_pending,
+                SUM(GREATEST(0,p.jumlah-COALESCE(assigned.unit_count,0))) AS unassigned_pending
+         FROM peminjaman p
+         LEFT JOIN (
+             SELECT id_peminjaman,COUNT(*) AS unit_count
+             FROM alat_unit
+             WHERE id_peminjaman IS NOT NULL
+             GROUP BY id_peminjaman
+         ) assigned ON assigned.id_peminjaman=p.id_peminjaman
+         WHERE p.status='menunggu'
+         GROUP BY p.id_alat
+     ) pending ON pending.id_alat=a.id_alat
+     LEFT JOIN (
+         SELECT id_alat,COUNT(*) AS available_units
+         FROM alat_unit
+         WHERE status='tersedia' AND id_peminjaman IS NULL
+         GROUP BY id_alat
+     ) free_units ON free_units.id_alat=a.id_alat
+     WHERE a.kondisi <> 'rusak berat'
+       AND LEAST(a.stok-COALESCE(pending.total_pending,0),
+                 COALESCE(free_units.available_units,0)-COALESCE(pending.unassigned_pending,0)) > 0
+     ORDER BY a.nama_alat"
+);
 $loans = rows(
     $pdo,
     "SELECT p.id_peminjaman, p.jumlah, p.tgl_pengajuan, p.tgl_pinjam,
@@ -69,45 +79,41 @@ $loans = rows(
     <div class="panel-heading">
         <div>
             <span class="section-kicker">ALAT TERSEDIA</span>
-            <h2>Pilih alat dan barcode</h2>
-            <small class="muted"><?= h(count($availableTools)) ?> jenis alat · <?= h(count($availableUnits)) ?> barcode tersedia</small>
+            <h2>Pilih barang dan jumlah</h2>
+            <small class="muted">Maksimal 3 unit dalam satu pengajuan. Barcode akan dipilih petugas saat persetujuan.</small>
         </div>
     </div>
-    <?php if (!$availableUnits): ?>
-        <p class="empty">Belum ada unit alat dengan barcode yang tersedia untuk diajukan.</p>
+    <?php if (!$availableTools): ?>
+        <p class="empty">Belum ada barang yang tersedia untuk diajukan.</p>
+    <?php elseif ($remainingBorrowLimit === 0): ?>
+        <p class="empty">Anda sudah mencapai batas maksimal 3 unit pada pengajuan yang masih aktif.</p>
     <?php else: ?>
-        <form method="post" class="form-stack compact-form">
+        <form method="post" class="form-stack compact-form" data-borrower-loan-form data-max-total="<?= h($remainingBorrowLimit) ?>">
             <?php form_token(); ?>
             <input type="hidden" name="action" value="submit_loan">
             <input type="hidden" name="return_page" value="pengajuan">
-            <label>Alat
-                <select name="id_alat" data-loan-tool required>
-                    <option value="">Pilih alat</option>
-                    <?php foreach ($availableTools as $toolId => $tool): ?>
-                        <option value="<?= h($toolId) ?>">
-                            <?= h($tool['nama_alat']) ?> · <?= h($tool['kode_alat']) ?> (<?= h($tool['jumlah_barcode']) ?> barcode tersedia)
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-            </label>
-            <label>Scan barcode <span class="muted">opsional · scan lalu tekan Enter</span>
-                <input type="text" data-loan-barcode-scan autocomplete="off" placeholder="Fokuskan scanner di sini">
-            </label>
-            <small class="muted" data-loan-barcode-feedback role="status" aria-live="polite"></small>
-            <label>Barcode unit <span class="muted">satu barcode per pengajuan</span>
-                <select name="id_unit" data-loan-barcode required disabled>
-                    <option value="">Pilih alat terlebih dahulu</option>
-                    <?php foreach ($availableTools as $toolId => $tool): ?>
-                        <optgroup label="<?= h($tool['nama_alat'] . ' · ' . $tool['kode_alat']) ?>" data-tool-id="<?= h($toolId) ?>" hidden>
-                            <?php foreach ($availableUnits as $unit): ?>
-                                <?php if ((int) $unit['id_alat'] === (int) $toolId): ?>
-                                    <option value="<?= h($unit['id_unit']) ?>"><?= h($unit['kode_barcode']) ?></option>
-                                <?php endif; ?>
+            <div class="multi-loan-heading">
+                <strong>Daftar barang</strong>
+                <span class="muted"><b data-borrower-total>1</b>/<?= h($remainingBorrowLimit) ?> unit tersisa</span>
+            </div>
+            <div class="admin-loan-items" data-borrower-items>
+                <div class="admin-loan-item" data-borrower-item>
+                    <label>Barang
+                        <select name="id_alat[0]" data-borrower-tool required>
+                            <?php foreach ($availableTools as $tool): ?>
+                                <option value="<?= h($tool['id_alat']) ?>" data-available="<?= h($tool['jumlah_tersedia']) ?>">
+                                    <?= h($tool['nama_alat']) ?> · <?= h($tool['kode_alat']) ?> · tersedia <?= h($tool['jumlah_tersedia']) ?>
+                                </option>
                             <?php endforeach; ?>
-                        </optgroup>
-                    <?php endforeach; ?>
-                </select>
-            </label>
+                        </select>
+                    </label>
+                    <label>Jumlah
+                        <input name="jumlah[0]" data-borrower-quantity type="number" min="1" max="<?= h(min($remainingBorrowLimit, (int) $availableTools[0]['jumlah_tersedia'])) ?>" value="1" required>
+                    </label>
+                    <button type="button" class="icon-button loan-remove" data-remove-borrower-item aria-label="Hapus barang" title="Hapus barang">&times;</button>
+                </div>
+            </div>
+            <button type="button" class="button secondary" data-add-borrower-item>+ Tambah barang</button>
             <div class="field-row">
                 <label>Tanggal pinjam
                     <input name="tgl_pinjam" type="date" value="<?= h(date('Y-m-d')) ?>" required>
