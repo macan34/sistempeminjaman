@@ -187,14 +187,14 @@ function create_loan(PDO $pdo, int $userId, int $toolId, int $quantity, string $
         }
 
         if ($unitId !== null) {
-            $unitStmt = $pdo->prepare('SELECT id_unit,kode_barcode,status FROM alat_unit WHERE id_unit=:uid AND id_alat=:tool FOR UPDATE');
+            $unitStmt = $pdo->prepare('SELECT id_unit,kode_barcode,status,id_peminjaman FROM alat_unit WHERE id_unit=:uid AND id_alat=:tool FOR UPDATE');
             $unitStmt->execute(['uid' => $unitId, 'tool' => $toolId]);
             $unit = $unitStmt->fetch();
             if (!$unit) {
                 throw new RuntimeException('Barcode unit tidak ditemukan.');
             }
-            if ($unit['status'] !== 'tersedia') {
-                throw new RuntimeException("Barcode {$unit['kode_barcode']} ({$tool['nama_alat']}) sedang dipinjam dan belum dikembalikan, tidak bisa dipinjam lagi dengan barcode yang sama.");
+            if ($unit['status'] !== 'tersedia' || $unit['id_peminjaman'] !== null) {
+                throw new RuntimeException("Barcode {$unit['kode_barcode']} ({$tool['nama_alat']}) sudah diajukan atau sedang dipinjam dan tidak tersedia.");
             }
         } elseif ($singleBarcodeLock) {
             $stmt = $pdo->prepare("SELECT 1 FROM peminjaman WHERE id_alat=:tool AND status IN ('menunggu','disetujui') LIMIT 1");
@@ -223,8 +223,14 @@ function create_loan(PDO $pdo, int $userId, int $toolId, int $quantity, string $
 
         $remainingToAssign = $quantity;
         if ($unitId !== null) {
-            $assignSpecific = $pdo->prepare("UPDATE alat_unit SET status='dipinjam', id_peminjaman=:loan WHERE id_unit=:uid");
+            $assignSpecific = $pdo->prepare(
+                "UPDATE alat_unit SET status='dipinjam', id_peminjaman=:loan
+                 WHERE id_unit=:uid AND status='tersedia' AND id_peminjaman IS NULL"
+            );
             $assignSpecific->execute(['loan' => $loanId, 'uid' => $unitId]);
+            if ($assignSpecific->rowCount() !== 1) {
+                throw new RuntimeException('Barcode tersebut sudah tidak tersedia. Pilih barcode lain.');
+            }
             $remainingToAssign--;
         }
         if ($remainingToAssign > 0) {

@@ -48,6 +48,7 @@ $pending    = count(array_filter($report, fn($r) => $r['status'] === 'menunggu')
         <p>Unduh laporan lengkap dalam format <strong>Microsoft Excel (.xlsx)</strong> — siap dibuka, difilter, dan dianalisis langsung di Excel.</p>
     </div>
     <div class="intro-actions">
+        <button class="button secondary" type="button" onclick="window.print()">Cetak Laporan</button>
         <a class="button primary" href="index.php?page=reports&download=1">
             ↓ Unduh Excel (.xlsx) — Semua Sheet
         </a>
@@ -89,7 +90,7 @@ $pending    = count(array_filter($report, fn($r) => $r['status'] === 'menunggu')
 </div>
 
 <!-- Panel unduhan -->
-<div class="panel" style="padding:20px 24px;margin-bottom:18px">
+<div class="panel no-print" style="padding:20px 24px;margin-bottom:18px">
     <div class="panel-heading" style="margin-bottom:14px">
         <div><span class="section-kicker">EKSPOR DATA</span><h2>Unduh Laporan Excel</h2></div>
     </div>
@@ -118,7 +119,7 @@ $pending    = count(array_filter($report, fn($r) => $r['status'] === 'menunggu')
         </div>
         <a class="text-link" href="index.php?page=reports&download=1">Unduh semua (.xlsx) ↗</a>
     </div>
-    <div class="table-wrap"><table>
+    <div class="table-wrap"><table class="report-loans">
         <thead><tr>
             <th>ID</th><th>Peminjam</th><th>Alat</th><th>Kategori</th><th>Jumlah</th><th>Tgl Pinjam</th><th>Rencana Kembali</th><th>Tgl Kembali</th><th>Denda</th><th>Status</th>
         </tr></thead>
@@ -143,7 +144,7 @@ $pending    = count(array_filter($report, fn($r) => $r['status'] === 'menunggu')
         </tbody>
     </table></div>
     <?php if (count($report) > 50): ?>
-        <p class="table-footnote">Menampilkan 50 baris terbaru. <a href="index.php?page=reports&download=1">Unduh file Excel</a> untuk melihat seluruh <?= h(count($report)) ?> transaksi.</p>
+        <p class="table-footnote no-print">Menampilkan 50 baris terbaru. <a href="index.php?page=reports&download=1">Unduh file Excel</a> untuk melihat seluruh <?= h(count($report)) ?> transaksi.</p>
     <?php endif; ?>
 </div>
 

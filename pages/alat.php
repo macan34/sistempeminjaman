@@ -58,12 +58,19 @@
                             <?php else: ?>
                                 <div class="unit-barcode-list">
                                     <?php foreach ($units as $unit): ?>
-                                        <span class="unit-badge <?= $unit['status'] === 'dipinjam' ? 'unit-loaned' : ($unit['status'] === 'rusak' ? 'unit-broken' : '') ?>"
-                                              title="Status: <?= h($unit['status']) ?>">
-                                            <code><?= h($unit['kode_barcode']) ?></code>
-                                            <?php if ($unit['status'] !== 'tersedia'): ?>
-                                                <em><?= h($unit['status']) ?></em>
-                                            <?php endif; ?>
+                                        <span class="unit-barcode-entry">
+                                            <span class="unit-badge <?= $unit['status'] === 'dipinjam' ? 'unit-loaned' : ($unit['status'] === 'rusak' ? 'unit-broken' : '') ?>"
+                                                  title="Status: <?= h($unit['status']) ?>">
+                                                <code><?= h($unit['kode_barcode']) ?></code>
+                                                <?php if ($unit['status'] !== 'tersedia'): ?>
+                                                    <em><?= h($unit['status']) ?></em>
+                                                <?php endif; ?>
+                                            </span>
+                                            <button class="button secondary small" type="button"
+                                                    data-open-drawer="#unit-barcode-drawer"
+                                                    data-edit-unit
+                                                    data-unit-id="<?= h($unit['id_unit']) ?>"
+                                                    data-unit-barcode="<?= h($unit['kode_barcode']) ?>">Edit</button>
                                         </span>
                                     <?php endforeach; ?>
                                 </div>
@@ -93,4 +100,18 @@
                         <img data-image-preview class="image-preview <?= empty($editing['gambar']) ? 'is-hidden' : '' ?>" src="<?= !empty($editing['gambar']) ? 'uploads/alat/' . h($editing['gambar']) : '' ?>" alt="Pratinjau gambar">
                         <div class="drawer-actions"><button class="button primary" type="submit"><?= $editing ? 'Simpan perubahan' : 'Simpan alat' ?></button><a class="button secondary" href="index.php?page=alat">Batal</a></div>
                     </form><?php endif; ?>
+                </aside></div>
+                <div id="unit-barcode-drawer" class="drawer-backdrop" aria-hidden="true"><aside class="drawer">
+                    <div class="drawer-header"><div><span class="section-kicker">BARCODE UNIT</span><h2>Edit barcode</h2></div><button class="icon-button" type="button" data-close-drawer aria-label="Tutup">×</button></div>
+                    <p class="drawer-hint">Barcode harus unik. Cetak ulang label unit jika barcode fisiknya ikut berubah.</p>
+                    <form method="post" class="form-stack drawer-form" data-unit-barcode-form>
+                        <?php form_token(); ?>
+                        <input type="hidden" name="action" value="update_unit_barcode">
+                        <input type="hidden" name="return_page" value="alat">
+                        <input type="hidden" name="id_unit" value="">
+                        <label>Barcode unit
+                            <input name="kode_barcode" maxlength="50" data-scanner-input required>
+                        </label>
+                        <div class="drawer-actions"><button class="button primary" type="submit">Simpan barcode</button><button class="button secondary" type="button" data-close-drawer>Batal</button></div>
+                    </form>
                 </aside></div>

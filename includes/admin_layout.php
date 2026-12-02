@@ -15,18 +15,27 @@ $titles = [
     'receipt' => 'Struk Peminjaman',
     'label' => 'Cetak Label Scanner',
 ];
+$role = (string) ($_SESSION['role'] ?? 'admin');
+$roleLabel = $role === 'petugas' ? 'Petugas' : 'Administrator';
 $pendingCount = (int) $pdo->query("SELECT COUNT(*) FROM peminjaman WHERE status='menunggu'")->fetchColumn();
-$navigation = [
-    'dashboard' => ['Ringkasan', 'index.php?page=dashboard', null],
-    'approval' => ['Antrean Persetujuan', 'index.php?page=approval', $pendingCount],
-    'alat' => ['Master Alat & Scan', 'index.php?page=alat', null],
-    'transactions' => ['Peminjaman & Struk', 'index.php?page=transactions', null],
-    'pengembalian' => ['Pengembalian Alat', 'index.php?page=pengembalian', null],
-    'incidents' => ['Insiden & Terlambat', 'index.php?page=incidents', null],
-    'users' => ['Manajemen Pengguna', 'index.php?page=users', null],
-    'reports' => ['Laporan Excel', 'index.php?page=reports', null],
-    'audit' => ['Log Aktivitas', 'index.php?page=audit', null],
-];
+$navigation = $role === 'petugas'
+    ? [
+        'approval' => ['Antrean Persetujuan', 'index.php?page=approval', $pendingCount],
+        'transactions' => ['Peminjaman', 'index.php?page=transactions', null],
+        'pengembalian' => ['Pengembalian Alat', 'index.php?page=pengembalian', null],
+        'reports' => ['Laporan & Cetak', 'index.php?page=reports', null],
+    ]
+    : [
+        'dashboard' => ['Ringkasan', 'index.php?page=dashboard', null],
+        'approval' => ['Antrean Persetujuan', 'index.php?page=approval', $pendingCount],
+        'alat' => ['Master Alat & Scan', 'index.php?page=alat', null],
+        'transactions' => ['Peminjaman & Struk', 'index.php?page=transactions', null],
+        'pengembalian' => ['Pengembalian Alat', 'index.php?page=pengembalian', null],
+        'incidents' => ['Insiden & Terlambat', 'index.php?page=incidents', null],
+        'users' => ['Manajemen Pengguna', 'index.php?page=users', null],
+        'reports' => ['Laporan Excel', 'index.php?page=reports', null],
+        'audit' => ['Log Aktivitas', 'index.php?page=audit', null],
+    ];
 $quickBorrowers = rows($pdo, "SELECT id_user,nama_lengkap FROM users WHERE role='peminjam' AND status='aktif' ORDER BY nama_lengkap");
 
 function nav_link(string $active, string $key, array $item): void
@@ -61,12 +70,12 @@ function nav_link(string $active, string $key, array $item): void
             <div class="topbar-actions">
                 <div class="scanner-pill"><span class="scanner-dot"></span><span data-scanner-status>Scanner Ready</span></div>
                 <button class="button primary quick-open" type="button" data-open-quick><span class="scan-glyph">⌁</span>Scan Cepat</button>
-                <details class="profile-menu"><summary><span class="avatar"><?= h(mb_strtoupper(mb_substr((string) $_SESSION['admin_name'], 0, 1))) ?></span><span class="profile-name"><?= h($_SESSION['admin_name']) ?><small>Administrator</small></span><span class="chevron">⌄</span></summary>
-                    <div class="profile-dropdown"><a href="index.php?page=users&edit=<?= h($_SESSION['admin_id']) ?>">Ubah profil</a><a href="logout.php">Keluar akun</a></div>
+                <details class="profile-menu"><summary><span class="avatar"><?= h(mb_strtoupper(mb_substr((string) $_SESSION['admin_name'], 0, 1))) ?></span><span class="profile-name"><?= h($_SESSION['admin_name']) ?><small><?= h($roleLabel) ?></small></span><span class="chevron">⌄</span></summary>
+                    <div class="profile-dropdown"><?php if ($role === 'admin'): ?><a href="index.php?page=users&edit=<?= h($_SESSION['admin_id']) ?>">Ubah profil</a><?php endif; ?><a href="logout.php">Keluar akun</a></div>
                 </details>
             </div>
         </header>
-        <section class="content">
+        <section class="content <?= $page === 'reports' ? 'printable-report' : '' ?>">
             <?php if ($flash = take_message()): ?><div class="alert <?= h($flash['type']) ?>"><?= h($flash['text']) ?></div><?php endif; ?>
 
 <?php
@@ -81,7 +90,7 @@ require __DIR__ . '/../pages/' . $page . '.php';
     <div class="drawer-header"><div><span class="section-kicker">BARCODE WORKFLOW</span><h2>Scan Cepat</h2></div><button class="icon-button" type="button" data-close-drawer aria-label="Tutup">×</button></div>
     <p class="drawer-hint">Pilih alur, lalu scan barcode menggunakan scanner USB.</p>
     <form method="post" class="form-stack drawer-form quick-form"><?php form_token(); ?><input type="hidden" name="action" value="quick_scan"><input type="hidden" name="return_page" value="transactions">
-        <label>Jenis transaksi<select name="mode" data-quick-mode><option value="borrow">Pinjam alat</option><option value="return">Kembalikan alat</option><option value="stock">Tambah stok alat</option></select></label>
+        <label>Jenis transaksi<select name="mode" data-quick-mode><option value="borrow">Pinjam alat</option><option value="return">Kembalikan alat</option><?php if ($role === 'admin'): ?><option value="stock">Tambah stok alat</option><?php endif; ?></select></label>
         <label>Scan barcode alat<input name="scan_code" data-scanner-input autocomplete="off" placeholder="Fokuskan scanner di sini" required></label>
         <div class="quick-fields" data-quick-fields="borrow">
             <label>Peminjam<select name="scan_user" disabled required><?php foreach ($quickBorrowers as $borrower): ?><option value="<?= h($borrower['id_user']) ?>"><?= h($borrower['nama_lengkap']) ?></option><?php endforeach; ?></select></label>
@@ -91,7 +100,7 @@ require __DIR__ . '/../pages/' . $page . '.php';
         <div class="quick-fields is-hidden" data-quick-fields="return">
             <div class="field-row"><label>Tanggal kembali<input name="scan_return_date" type="date" value="<?= h(date('Y-m-d')) ?>" disabled required></label><label>Kondisi<select name="scan_condition" disabled><?php foreach (['baik','rusak ringan','rusak berat'] as $condition): ?><option><?= h($condition) ?></option><?php endforeach; ?></select></label></div>
         </div>
-        <div class="quick-fields is-hidden" data-quick-fields="stock"><label>Jumlah stok ditambahkan<input name="scan_quantity" type="number" min="1" value="1" disabled required></label></div>
+        <?php if ($role === 'admin'): ?><div class="quick-fields is-hidden" data-quick-fields="stock"><label>Jumlah stok ditambahkan<input name="scan_quantity" type="number" min="1" value="1" disabled required></label></div><?php endif; ?>
         <label>Catatan <span class="muted">opsional</span><input name="scan_note" maxlength="255"></label>
         <button class="button primary full-width" type="submit">Proses scan</button>
     </form>

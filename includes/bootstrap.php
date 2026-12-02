@@ -54,24 +54,32 @@ function take_message(): ?array
     return $value;
 }
 
-function admin_only(): void
+function require_login(array $allowedRoles = ['admin', 'petugas', 'peminjam']): array
 {
     if (empty($_SESSION['admin_id'])) {
         go('login.php');
     }
 
     $statement = db()->prepare(
-        "SELECT nama_lengkap FROM users
-         WHERE id_user = :id AND role = 'admin' AND status = 'aktif' LIMIT 1"
+        'SELECT id_user, nama_lengkap, role FROM users
+         WHERE id_user = :id AND status = \'aktif\' LIMIT 1'
     );
     $statement->execute(['id' => $_SESSION['admin_id']]);
-    $name = $statement->fetchColumn();
+    $user = $statement->fetch();
 
-    if ($name === false) {
-        unset($_SESSION['admin_id'], $_SESSION['admin_name']);
+    if (!$user || !in_array($user['role'], $allowedRoles, true)) {
+        unset($_SESSION['admin_id'], $_SESSION['admin_name'], $_SESSION['role']);
         go('login.php');
     }
-    $_SESSION['admin_name'] = $name;
+
+    $_SESSION['admin_name'] = $user['nama_lengkap'];
+    $_SESSION['role'] = $user['role'];
+    return $user;
+}
+
+function admin_only(): void
+{
+    require_login(['admin']);
 }
 
 function posted_string(string $key, int $maxLength, bool $required = false): ?string

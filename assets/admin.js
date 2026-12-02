@@ -37,6 +37,17 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('[data-close-drawer]').forEach((button) => {
         button.addEventListener('click', closeDrawers);
     });
+    const unitBarcodeForm = document.querySelector('[data-unit-barcode-form]');
+    if (unitBarcodeForm) {
+        const unitIdInput = unitBarcodeForm.querySelector('[name=id_unit]');
+        const barcodeInput = unitBarcodeForm.querySelector('[name=kode_barcode]');
+        document.querySelectorAll('[data-edit-unit]').forEach((button) => {
+            button.addEventListener('click', () => {
+                if (unitIdInput) unitIdInput.value = button.dataset.unitId || '';
+                if (barcodeInput) barcodeInput.value = button.dataset.unitBarcode || '';
+            });
+        });
+    }
     document.querySelectorAll('.drawer-backdrop').forEach((drawer) => {
         drawer.addEventListener('click', (event) => {
             if (event.target === drawer) closeDrawers();
@@ -69,6 +80,66 @@ document.addEventListener('DOMContentLoaded', () => {
     };
     quickMode?.addEventListener('change', updateQuickMode);
     updateQuickMode();
+
+    const loanTool = document.querySelector('[data-loan-tool]');
+    const loanBarcode = document.querySelector('[data-loan-barcode]');
+    if (loanTool && loanBarcode) {
+        const barcodeGroups = Array.from(loanBarcode.querySelectorAll('optgroup[data-tool-id]'));
+        const barcodeScanner = document.querySelector('[data-loan-barcode-scan]');
+        const barcodeFeedback = document.querySelector('[data-loan-barcode-feedback]');
+        const updateLoanBarcodes = () => {
+            const selectedTool = loanTool.value;
+            let hasBarcodes = false;
+            barcodeGroups.forEach((group) => {
+                const visible = selectedTool !== '' && group.dataset.toolId === selectedTool;
+                group.hidden = !visible;
+                hasBarcodes = hasBarcodes || visible;
+            });
+            loanBarcode.value = '';
+            loanBarcode.disabled = !hasBarcodes;
+            loanBarcode.options[0].textContent = hasBarcodes ? 'Pilih barcode unit' : 'Pilih alat terlebih dahulu';
+        };
+        const selectScannedBarcode = () => {
+            if (!barcodeScanner) return;
+            const scannedCode = barcodeScanner.value.trim();
+            if (!scannedCode) return;
+
+            let matchedGroup = null;
+            let matchedOption = null;
+            for (const group of barcodeGroups) {
+                const option = Array.from(group.options).find(
+                    (item) => item.value !== '' && item.textContent.trim().toLowerCase() === scannedCode.toLowerCase()
+                );
+                if (option) {
+                    matchedGroup = group;
+                    matchedOption = option;
+                    break;
+                }
+            }
+
+            if (!matchedGroup || !matchedOption) {
+                if (barcodeFeedback) barcodeFeedback.textContent = 'Barcode tidak tersedia atau tidak ditemukan.';
+                barcodeScanner.select();
+                return;
+            }
+
+            loanTool.value = matchedGroup.dataset.toolId;
+            updateLoanBarcodes();
+            loanBarcode.value = matchedOption.value;
+            if (barcodeFeedback) barcodeFeedback.textContent = `Barcode ${scannedCode} berhasil dipilih.`;
+            barcodeScanner.value = '';
+        };
+
+        loanTool.addEventListener('change', updateLoanBarcodes);
+        updateLoanBarcodes();
+        barcodeScanner?.addEventListener('keydown', (event) => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                selectScannedBarcode();
+            }
+        });
+        barcodeScanner?.addEventListener('change', selectScannedBarcode);
+    }
 
     const scannerStatus = document.querySelector('[data-scanner-status]');
     document.querySelectorAll('[data-scanner-input]').forEach((input) => {

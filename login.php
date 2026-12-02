@@ -23,7 +23,7 @@ try {
         $user = $statement->fetch();
         $valid = false;
 
-        if ($user && $user['role'] === 'admin' && $user['status'] === 'aktif') {
+        if ($user && in_array($user['role'], ['admin', 'petugas', 'peminjam'], true) && $user['status'] === 'aktif') {
             $stored = (string) $user['password'];
             $valid = password_verify($password, $stored);
             if (!$valid && preg_match('/^[a-f0-9]{64}$/i', $stored)) {
@@ -45,7 +45,7 @@ try {
             $_SESSION['csrf'] = bin2hex(random_bytes(32));
             go('index.php');
         }
-        $error = 'Username atau kata sandi salah, atau akun bukan admin aktif.';
+        $error = 'Username atau kata sandi salah, atau akun tidak aktif.';
     }
 } catch (PDOException $exception) {
     error_log((string) $exception);
@@ -57,15 +57,15 @@ try {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Login Admin Peminjaman Alat</title>
+    <title>Login Sistem Peminjaman Alat</title>
     <link rel="stylesheet" href="assets/admin.css">
 </head>
 <body class="login-page">
 <main class="login-card">
     <div class="brand-mark">PA</div>
     <p class="eyebrow">SISTEM PEMINJAMAN ALAT</p>
-    <h1>Login Admin</h1>
-    <p class="muted">Kelola inventaris, pengguna, dan transaksi peminjaman.</p>
+    <h1>Masuk ke sistem</h1>
+    <p class="muted">Akses sesuai peran admin, petugas, atau peminjam.</p>
     <?php if ($error): ?><div class="alert error"><?= h($error) ?></div><?php endif; ?>
     <?php if ($databaseError): ?><div class="alert error"><?= h($databaseError) ?></div><?php endif; ?>
     <form method="post" class="form-stack">

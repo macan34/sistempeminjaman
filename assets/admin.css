@@ -171,6 +171,8 @@ input, select { width: 100%; min-width: 0; min-height: 35px; padding: 8px 10px; 
 .receipt-drawer { width: min(100%,520px); }
 .receipt-paper { margin: 24px; padding: 25px; border: 1px dashed #cbd6cf; border-radius: 8px; background: #fff; }
 .receipt-brand { display: flex; align-items: center; gap: 10px; }
+.receipt-page .receipt-brand { justify-content: center; text-align: center; }
+.receipt-page .receipt-brand > div { text-align: center; }
 .receipt-brand > div { display: grid; gap: 3px; }
 .receipt-brand strong { font-size: 12px; letter-spacing: .06em; }
 .receipt-brand small { color: var(--muted); font-size: 9px; letter-spacing: .1em; }
@@ -249,6 +251,7 @@ input, select { width: 100%; min-width: 0; min-height: 35px; padding: 8px 10px; 
 /* Unit barcode badges in Master Alat */
 .unit-barcode-cell { max-width: 300px; }
 .unit-barcode-list { display: flex; flex-wrap: wrap; gap: 4px; }
+.unit-barcode-entry { display: inline-flex; align-items: center; gap: 3px; }
 .unit-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 6px; background: #f0f5f1; border: 1px solid #d0ddd4; font-size: 10px; }
 .unit-badge code { font-family: ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size: 10px; font-weight: 700; color: #1a3d28; }
 .unit-badge.unit-loaned { background: #fff4e0; border-color: #e8c56a; }
@@ -286,13 +289,22 @@ input, select { width: 100%; min-width: 0; min-height: 35px; padding: 8px 10px; 
 .label-size-sm .label-unique-code { font-size: 10px; }
 .label-size-lg .label-unique-code { font-size: 14px; }
 .label-subcode { font-size: 10px; color: var(--muted); }
+.report-loans tbody tr:nth-child(n+51) { display: none; }
 
 @media print {
+    @page receipt { margin: 0; }
     body { background: #fff; }
-    .sidebar, .topbar, .content > :not(.receipt-page):not(.label-page), .drawer-backdrop, .label-controls { display: none !important; }
+    .sidebar, .topbar, .content:not(.printable-report) > :not(.receipt-page):not(.label-page), .drawer-backdrop, .label-controls { display: none !important; }
     .main { width: 100%; margin: 0; }
     .content { display: block; padding: 0; }
-    .receipt-page .receipt-paper { width: 100%; margin: 0; border: 0; box-shadow: none; }
+    .printable-report .no-print, .printable-report .intro-actions { display: none !important; }
+    .printable-report .panel, .printable-report .metric-card { break-inside: avoid; box-shadow: none; }
+    .printable-report .table-wrap { overflow: visible; }
+    .printable-report .report-loans tbody tr { display: table-row !important; }
+    .printable-report table { font-size: 9px; }
+    .printable-report th, .printable-report td { padding: 5px; }
+    .receipt-page { display: block; page: receipt; }
+    .receipt-page .receipt-paper { width: 100%; margin: 0; padding: 5mm; border: 0; box-shadow: none; }
     .receipt-actions { display: none; }
     .label-page { display: block; }
     .label-grid { gap: 8px; grid-template-columns: repeat(3, 1fr); }

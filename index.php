@@ -2,15 +2,21 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/includes/bootstrap.php';
-admin_only();
+$user = require_login();
 $pdo = db();
 
-$pages = ['dashboard', 'approval', 'alat', 'transactions', 'pengembalian', 'incidents', 'users', 'reports', 'audit', 'receipt', 'label'];
+$role = (string) $user['role'];
+$pages = $role === 'admin'
+    ? ['dashboard', 'approval', 'alat', 'transactions', 'pengembalian', 'incidents', 'users', 'reports', 'audit', 'receipt', 'label']
+    : ($role === 'petugas'
+        ? ['approval', 'transactions', 'pengembalian', 'reports', 'receipt']
+        : ['pengajuan']);
 $aliases = ['peminjaman' => 'transactions'];
-$requestedPage = (string) ($_GET['page'] ?? 'dashboard');
+$defaultPage = $role === 'admin' ? 'dashboard' : ($role === 'petugas' ? 'transactions' : 'pengajuan');
+$requestedPage = (string) ($_GET['page'] ?? $defaultPage);
 $page = $aliases[$requestedPage] ?? $requestedPage;
 if (!in_array($page, $pages, true)) {
-    $page = 'dashboard';
+    $page = $defaultPage;
 }
 
 require_once __DIR__ . '/includes/admin_helpers.php';
@@ -26,4 +32,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     require __DIR__ . '/includes/admin_actions.php';
 }
 
-require __DIR__ . '/includes/admin_layout.php';
+if ($role === 'peminjam') {
+    require __DIR__ . '/includes/borrower_layout.php';
+} else {
+    require __DIR__ . '/includes/admin_layout.php';
+}
